@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:21287:8080"
+    volumes:
+      - pass-state:/pass/state
+volumes:
+  pass-state:
