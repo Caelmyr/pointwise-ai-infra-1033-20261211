@@ -2,7 +2,7 @@ from pathlib import Path
 
 from .advisory.service import Shelf
 from .contrast.service import bulletin, timeline, witness_threshold
-from .contrast.shadow import review
+from .contrast.shadow import compare_materials, examine
 from .counts.service import coverage, tally, window_labels
 from .patrol.service import Patrol
 from .recordbook.service import Book
@@ -36,7 +36,10 @@ class Console:
         return bulletin(*self._periods(line, reference, observed), minimum)
 
     def shadow_review(self, score_file, receipt_file, line, window, approved, candidate):
-        return review(score_file, receipt_file, line, window, approved, candidate)
+        return examine(score_file, receipt_file, line, window, approved, candidate)
+
+    def shadow_compare(self, score_file, receipt_a, receipt_b, line, window, approved, candidate):
+        return compare_materials(score_file, receipt_a, receipt_b, line, window, approved, candidate)
 
     def sweep(self, line, reference, observed, floors):
         return {'thresholds': witness_threshold(*self._periods(line, reference, observed), floors)}
@@ -49,8 +52,16 @@ class Console:
 
     def shadow_publish(self, score_file, receipt_file, line, window, approved, candidate):
         report = self.shadow_review(score_file, receipt_file, line, window, approved, candidate)
+        # Strategy: pin one immutable trial key per line/window with the weather
+        # scope that is already cleared by same-image evidence.  Weather cells
+        # still pending (or carrying a confirmed regression) stay on the old
+        # procedure and are recorded in insufficient_support; late evidence can
+        # never widen an already issued key in this shift.
         briefing = {**report, 'reference': approved, 'observed': candidate,
-                    'paired_support': sorted(report['marginals']), 'insufficient_support': []}
+                    'mode': 'shadow-trial',
+                    'paired_support': list(report['scope']),
+                    'issued_scope': list(report['scope']),
+                    'insufficient_support': [item['weather'] for item in report['blocked']]}
         return self.issue_shadow(briefing)
 
     def issue_shadow(self, briefing):
@@ -69,11 +80,29 @@ class Console:
         return self.patrol.assign(team, line, weather_code).record()
 
     def claim(self, team):
-        delivery = self.patrol.claim(team)
-        if delivery is None:
+        duty = self.patrol.profile(team)
+        dispatch = self.patrol.peek_next(team)
+        if dispatch is None:
             return {'available': False}
+        issue = self.bulletins.notice(dispatch.notice)
+        scope = issue.briefing.get('issued_scope')
+        if scope is not None and (issue.line != duty.line or duty.weather not in scope):
+            if issue.line != duty.line:
+                code, detail = 'line_out_of_scope', (
+                    f'当前在岗路段 {duty.line} 不属于公告 {dispatch.notice} 的路段 {issue.line}')
+            else:
+                code, detail = 'weather_out_of_scope', (
+                    f'当前在岗 {duty.line}/{duty.weather} 不在公告 {dispatch.notice} '
+                    f'已签发天气范围 {list(scope)} 内；该通知不可领，队列保持未送达')
+            return {'available': False, 'delivered': False,
+                    'blocked': {'code': code, 'team': team,
+                                'line': duty.line, 'weather': duty.weather,
+                                'revision': duty.revision, 'notice': dispatch.notice,
+                                'issued_scope': list(scope), 'reason': detail,
+                                'queue_item': dispatch.record()}}
+        delivery = self.patrol.deliver(dispatch.item, duty.revision)
         return {'available': True, 'dispatch': delivery.record(),
-                'message': self.bulletins.notice(delivery.notice).message()}
+                'message': issue.message()}
 
     def agenda(self, team):
         return self.patrol.pending(team)

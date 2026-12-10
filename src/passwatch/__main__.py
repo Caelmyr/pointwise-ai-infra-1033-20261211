@@ -15,6 +15,7 @@ def build_parser():
         'ingest': ('file',),
         'describe': ('line', 'epoch'),
         'shadow-review': ('score_file', 'receipt_file', 'line', 'window', 'approved', 'candidate'),
+        'shadow-compare': ('score_file', 'receipt_a', 'receipt_b', 'line', 'window', 'approved', 'candidate'),
         'shadow-publish': ('score_file', 'receipt_file', 'line', 'window', 'approved', 'candidate'),
         'score': ('line', 'reference', 'observed'),
         'publish': ('notice', 'line', 'reference', 'observed'),

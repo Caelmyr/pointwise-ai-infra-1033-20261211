@@ -40,6 +40,26 @@ class Patrol:
             stored = conn.execute('SELECT * FROM outbox WHERE item=?', (raw['item'],)).fetchone()
             return Dispatch(*stored)
 
+    def peek_next(self, team):
+        """Return the earliest undelivered dispatch for the team's current line."""
+        with queue(self.path) as conn:
+            staff = Duty(*duty(conn, team))
+            raw = conn.execute("""
+                SELECT * FROM outbox WHERE team=? AND line=? AND delivered_at IS NULL
+                ORDER BY item LIMIT 1
+            """, (team, staff.line)).fetchone()
+            return Dispatch(*raw) if raw is not None else None
+
+    def deliver(self, item, revision):
+        """Mark a peeked dispatch delivered at the current duty revision."""
+        with queue(self.path, immediate=True) as conn:
+            conn.execute('UPDATE outbox SET delivered_at=? WHERE item=? AND delivered_at IS NULL',
+                         (revision, item))
+            stored = conn.execute('SELECT * FROM outbox WHERE item=?', (item,)).fetchone()
+            if stored is None:
+                raise ValueError('unknown dispatch item')
+            return Dispatch(*stored)
+
     def pending(self, team):
         with queue(self.path) as conn:
             staff = Duty(*duty(conn, team))
